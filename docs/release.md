@@ -1,8 +1,8 @@
 # First release
 
-Suggested GitHub name: `back-row`
+Suggested GitHub name: `Back-Row`
 
-**About:** Preview PDF and PowerPoint slides from the back of a room and find text that might be hard to read.
+**About:** Preview PDF and PowerPoint slides from different seats on a projector, TV, or monitor. Spot hard-to-read text, click to find it, and get tips on font size, weight, and contrast. Runs locally on Windows.
 
 Suggested topics: `presentations`, `powerpoint`, `ocr`, `windows`, `pdf`.
 
