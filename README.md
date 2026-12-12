@@ -8,11 +8,13 @@ Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the 
 
 ## Run it on Windows
 
+[Source-only beta](https://github.com/JRYCodesYT/Back-Row/releases/tag/v0.1.0-beta). The packaged Windows download is on hold while antivirus detections are reviewed.
+
 The beta is for 64-bit Windows. Back Row uses Microsoft [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for the preview and [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html#windows) with the English language data for text recognition. Back Row looks for Tesseract on PATH and in its usual Program Files location.
 
 For PowerPoint or OpenDocument decks, install [LibreOffice](https://www.libreoffice.org/download/). It converts the deck locally without overwriting it. PDFs don't need LibreOffice. Google Slides can be exported as PDF or PowerPoint first.
 
-1. Run `Back-Row.exe` from the Windows release ZIP, or [build it](#build).
+1. [Build from source](#build), then run `dist\Back-Row.exe`.
 2. Drop a deck into the window or click **Open slides**.
 3. Use the display and seat controls above the comparison. Try the [Film Night deck](examples/film-night.pdf) first.
 
