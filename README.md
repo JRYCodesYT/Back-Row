@@ -1,0 +1,46 @@
+# Back Row
+
+See how your slides might look from the back of a room.
+
+Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the seat. Back Row puts the original next to the preview. Click a review note to find the words it refers to.
+
+![Back Row comparing an original slide and a projector preview](docs/preview.png)
+
+## Run it on Windows
+
+The beta is for 64-bit Windows. Back Row uses Microsoft [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for the preview and [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html#windows) with the English language data for text recognition. Back Row looks for Tesseract on PATH and in its usual Program Files location.
+
+For PowerPoint or OpenDocument decks, install [LibreOffice](https://www.libreoffice.org/download/). It converts the deck locally without overwriting it. PDFs don't need LibreOffice. Google Slides can be exported as PDF or PowerPoint first.
+
+1. Run `Back-Row.exe` from the Windows release ZIP, or [build it](#build).
+2. Drop a deck into the window or click **Open slides**.
+3. Use the display and seat controls above the comparison. Try the [bike-rack deck](examples/bicycle-racks.pdf) first.
+
+## What the outlines mean
+
+- **Original:** orange marks words the text scan missed in the straight-on display preview.
+- **From your seat:** green, amber, and red are estimates based on text size, contrast, and seat position. They aren't OCR grades or a guarantee of what someone can read.
+- **Review notes:** click one to locate its words on the slide.
+
+Back Row checks static slides, up to 40 pages from an input of up to 80 MB. It can miss labels inside images or maps. Fonts and layout in PowerPoint decks can shift during conversion; use a PDF export if you need the exact layout. There is no account or upload. The app processes decks locally and removes its temporary report on normal close.
+
+## Build
+
+From PowerShell on 64-bit Windows with Python 3.15 and the .NET Framework compiler:
+
+```powershell
+py -3.15 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\scripts\build.ps1
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The build script verifies and uses the pinned WebView2 SDK package. It writes `dist\Back-Row.exe` and a ZIP beside it. The executable is unsigned. Local setup and smoke tests are in [the release notes](docs/release.md).
+
+To generate a standalone report from source without opening the Windows app:
+
+```powershell
+.\.venv\Scripts\python.exe back_row.py examples/bicycle-racks.pdf --out sample-report.html
+```
+
+The [repo license](LICENSE) applies to Back Row's source. See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled and optional components.
