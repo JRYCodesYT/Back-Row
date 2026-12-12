@@ -1,0 +1,81 @@
+name: Windows release candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Install pinned build dependencies and run tests
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          $python = (Resolve-Path .venv/Scripts/python.exe).Path
+          & $python -m pip --isolated install --no-cache-dir --only-binary=:all: --index-url https://pypi.org/simple -r requirements-build.txt altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+          & $python -m pip check
+          if ($LASTEXITCODE) { throw 'Dependency check failed' }
+          & $python -m unittest discover -s tests -v
+          if ($LASTEXITCODE) { throw 'Source tests failed' }
+      - name: Build Windows package from this checkout
+        shell: pwsh
+        run: |
+          ./scripts/build.ps1
+          $stage = (Resolve-Path .build/release).Path
+          $guide = Join-Path $stage 'GETTING_STARTED.txt'
+          (Get-Content -LiteralPath $guide -Raw).Replace('bicycle-racks.pdf', 'film-night.pdf') | Set-Content -LiteralPath $guide -Encoding UTF8
+          Copy-Item -LiteralPath examples/film-night.pdf -Destination $stage
+          $files = @('Back-Row.exe', 'film-night.pdf', 'GETTING_STARTED.txt', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses') | ForEach-Object { Join-Path $stage $_ }
+          $zip = 'dist/Back-Row-v0.1.0-beta-Windows-x64.zip'
+          Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
+          (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant() | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "EXE SHA-256: $((Get-FileHash -LiteralPath dist/Back-Row.exe).Hash)", "ZIP SHA-256: $((Get-FileHash -LiteralPath $zip).Hash)") | Tee-Object -FilePath dist/build-info.txt
+      - name: Scan the candidate and smoke-test the extracted executable
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Resolve-Path dist/Back-Row-v0.1.0-beta-Windows-x64.zip).Path
+          $qa = Join-Path $env:RUNNER_TEMP 'back-row-candidate'
+          Expand-Archive -LiteralPath $zip -DestinationPath $qa
+          $exe = Join-Path $qa 'Back-Row.exe'
+          $before = (Get-FileHash -LiteralPath $exe).Hash
+          if ($before -ne (Get-FileHash -LiteralPath dist/Back-Row.exe).Hash) { throw 'Packaged executable does not match the build' }
+          if ($before -eq '99B3CD78530474A4823BCCA66201ACF25C6073555107203EA33FCC1BB758AFA7') { throw 'This executable matches the withdrawn build digest' }
+          $status = Get-MpComputerStatus
+          if (!$status.AntivirusEnabled) { throw 'Microsoft Defender is not active; the candidate has not been cleared for release' }
+          if (!$status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddDays(-2)) { Update-MpSignature }
+          $defender = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
+          foreach ($target in @($qa, $zip)) {
+            $scan = Start-Process -FilePath $defender -ArgumentList ('-Scan -ScanType 3 -File "{0}"' -f $target) -WindowStyle Hidden -Wait -PassThru
+            if ($scan.ExitCode -ne 0) { throw 'Defender reported a detection or could not complete its scan' }
+          }
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne $before) { throw 'The executable changed after scanning' }
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()) { throw 'The archive changed after scanning' }
+          $detections = Get-MpThreatDetection | Where-Object { ($_.Resources -join ' ') -match 'Back-Row|back-row-candidate' }
+          if ($detections) { throw 'Defender recorded a Back Row detection' }
+          $errorFile = Join-Path $qa 'smoke.status'
+          $p = Start-Process -FilePath $exe -ArgumentList ('"{0}" --status-file "{1}"' -f (Join-Path $qa 'not-a-deck.pdf'), $errorFile) -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode -ne 2 -or !(Test-Path -LiteralPath $errorFile) -or (Get-Content -LiteralPath $errorFile -Raw) -notmatch '^Error:') { throw 'The packaged executable did not handle an invalid input as expected' }
+          'Defender scan completed without a detection on this runner. The CLI error-path smoke test passed.' | Add-Content -LiteralPath dist/build-info.txt
+      - name: Stage verified candidate for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: back-row-windows-candidate
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/Back-Row-v0.1.0-beta-Windows-x64.zip
+            dist/Back-Row-v0.1.0-beta-Windows-x64.zip.sha256
+            dist/build-info.txt
