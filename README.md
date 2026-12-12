@@ -1,6 +1,6 @@
 # Back Row
 
-See how your slides might look from the back of a room.
+See how your slides hold up from the front row to the far corner.
 
 Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the seat. Back Row puts the original next to the preview. Click a review note to find the words it refers to.
 
