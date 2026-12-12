@@ -1,0 +1,9 @@
+Back Row v0.1.0-beta (Windows x64)
+
+Install the Microsoft Edge WebView2 Runtime if Windows does not already have it.
+Install Tesseract with English language data. Back Row looks on PATH and in the
+usual Program Files folder. For PowerPoint files, install LibreOffice as well.
+
+Run Back-Row.exe and drop in bicycle-racks.pdf. The deck stays on your computer.
+The preview estimates readability; it does not reproduce a specific room.
+This executable is unsigned. See the included license and dependency notices.
