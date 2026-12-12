@@ -24,7 +24,11 @@ For PowerPoint or OpenDocument decks, install [LibreOffice](https://www.libreoff
 - **From your seat:** green, amber, and red are estimates based on text size, contrast, and seat position. They aren't OCR grades or a guarantee of what someone can read.
 - **Review notes:** click one to locate its words on the slide.
 
-Back Row checks static slides, up to 40 pages from an input of up to 80 MB. It can miss labels inside images or maps. Fonts and layout in PowerPoint decks can shift during conversion; use a PDF export if you need the exact layout. There is no account or upload. The app processes decks locally and removes its temporary report on normal close.
+Back Row checks static slides, up to 40 pages from an input of up to 80 MB. 
+It can check labels inside images or maps, yet may make errors.
+Fonts and layout in PowerPoint decks may shift during conversion; use a PDF export if you need the exact layout.
+There is no account or upload. 
+The app processes decks locally and removes its temporary report on normal close.
 
 ## Build
 
