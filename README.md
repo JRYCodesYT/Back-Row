@@ -4,7 +4,7 @@ See how your slides hold up from the front row to the far corner.
 
 Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the seat. Back Row puts the original next to the preview. Click a review note to find the words it refers to.
 
-![Back Row comparing an original slide and a projector preview](docs/preview.png)
+![Back Row comparing the Film Night slide with a straight-on projector preview](docs/projector-preview.png)
 
 ## Run it on Windows
 
@@ -14,9 +14,11 @@ For PowerPoint or OpenDocument decks, install [LibreOffice](https://www.libreoff
 
 1. Run `Back-Row.exe` from the Windows release ZIP, or [build it](#build).
 2. Drop a deck into the window or click **Open slides**.
-3. Use the display and seat controls above the comparison. Try the [bike-rack deck](examples/bicycle-racks.pdf) first.
+3. Use the display and seat controls above the comparison. Try the [Film Night deck](examples/film-night.pdf) first.
 
 ## What the outlines mean
+
+![The seating slide previewed from an angle on a TV](docs/side-seat-preview.png)
 
 - **Original:** orange marks words the text scan missed in the straight-on display preview.
 - **From your seat:** green, amber, and red are estimates based on text size, contrast, and seat position. They aren't OCR grades or a guarantee of what someone can read.
