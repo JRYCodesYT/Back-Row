@@ -49,14 +49,14 @@ def render_report(name, preset, reports, total):
             flagged = "yes" if view["flagged"] else "no"
             headings.append(f'<small data-output="{key}" data-flagged="{flagged}"></small>')
             marks = []
-            for run, word, (l, t, r, b), ink, contrast, direction in view["words"]:
+            for run, word, (l, t, r, b), ink, contrast, direction, detail in view["words"]:
                 box = ",".join(f"{n * 1000:.2f}" for n in (l, t, r, b))
                 marks.append(
                     f'<rect class="readability" role="button" tabindex="-1" x="{l * 1000:.2f}" y="{t * 1000:.2f}" '
                     f'width="{(r - l) * 1000:.2f}" height="{(b - t) * 1000:.2f}" rx="2" '
                     f'data-box="{box}" data-run="{run}" data-word="{esc(word)}" '
                     f'data-ink="{ink:.4f}" data-contrast="{contrast:.4f}" '
-                    f'data-tone="{direction}"/>'
+                    f'data-tone="{direction}" data-detail="{detail:.4f}"/>'
                 )
             overlay = (
                 '<svg role="group" aria-label="Word scores; use the arrow keys to move" viewBox="0 0 1000 1000" preserveAspectRatio="none">'
@@ -109,7 +109,7 @@ def render_report(name, preset, reports, total):
 </div>
 </aside>
 <p class="scope legend" id="room-note"><span class="score-key">Readability <span>0</span><i aria-hidden="true"></i><span>10</span></span><span class="word-hint">Hover or tap a word for its score and fix</span><label class="strict-label" title="Flag more text for a wider range of viewers"><input type="checkbox" id="strict-check"> Stricter check</label></p></div>
-{"".join(cards)}<footer>These are approximate display profiles, not measurements of your specific screen or room. The colors estimate size and contrast, not whether OCR can spell the word. Unmarked text was not reliably recognized or scored. Check important slides in the actual room.</footer></main>"""
+{"".join(cards)}<footer>These are approximate display profiles, not measurements of your specific screen or room. The colors estimate text size, contrast, and detail in the rendered preview, not whether OCR can spell the word. Unmarked text was not reliably recognized or scored. Check important slides in the actual room.</footer></main>"""
         + """<aside id="word-tip" class="word-tip" role="tooltip" hidden>
 <div><strong></strong><b></b></div><p class="tip-reason"></p><p class="tip-fix"></p></aside>"""
         + "<script>"

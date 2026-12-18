@@ -4,7 +4,7 @@ import html
 import re
 import unittest
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from back_row import estimate_progress
 from backrow.report import render_report
@@ -70,6 +70,19 @@ class ScanTests(unittest.TestCase):
         self.assertTrue(center_seat_flag([tiny]))
         self.assertTrue(center_seat_flag([dim]))
 
+    def test_preview_detail_can_flag_high_contrast_text(self):
+        original = Image.new("RGB", (720, 480), "white")
+        draw = ImageDraw.Draw(original)
+        for x in range(81, 175, 9):
+            draw.rectangle((x, 100, x + 3, 122), fill="black")
+        word = Word("read", "read", (0.11, 0.20, 0.25, 0.26), ("pdf", 1), 20, 400, (0, 0, 0))
+        crisp = seat_metrics([[word]], original, original, "back", "monitor")[0]
+        blurred = seat_metrics([[word]], original, original.filter(ImageFilter.GaussianBlur(8)), "back", "monitor")[0]
+        self.assertEqual(crisp[3:6], blurred[3:6])
+        self.assertGreater(crisp[6], blurred[6])
+        self.assertFalse(center_seat_flag([crisp]))
+        self.assertTrue(center_seat_flag([blurred]))
+
     def test_blank_pdf_text_is_not_scored(self):
         image = Image.new("RGB", (100, 100), "white")
         word = Word("hidden", "hidden", (0.1, 0.1, 0.5, 0.25), ("pdf", 1))
@@ -79,7 +92,7 @@ class ScanTests(unittest.TestCase):
 
     def test_metric_text_is_escaped(self):
         view = {"flagged": False, "preview": "", "words": [
-            (0, 'a"<b>', (0.1, 0.1, 0.2, 0.2), 10, 8, "darker"),
+            (0, 'a"<b>', (0.1, 0.1, 0.2, 0.2), 10, 8, "darker", 4.1),
         ]}
         markup = render_report("Test", "back", [{
             "page": 1, "flagged": False, "original": "", "by_display": {"projector": view},

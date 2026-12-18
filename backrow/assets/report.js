@@ -247,6 +247,7 @@
         h: Number(node.dataset.ink),
         c: Number(node.dataset.contrast),
         tone: node.dataset.tone,
+        detail: Number(node.dataset.detail),
         x: (Number(node.getAttribute("x")) + Number(node.getAttribute("width")) / 2) / 1000,
       })),
     };
@@ -269,17 +270,18 @@
     }
   }
 
-  // Score the weaker of size and contrast, using the same review thresholds.
+  // The weakest of size, contrast, and resolved detail determines the score.
   function rating(value, floor, hard, clear, top) {
     if (value <= hard) return 3 * clamp((value - floor) / (hard - floor), 0, 1);
     if (value <= clear) return 3 + 4 * (value - hard) / (clear - hard);
-    return 7 + 3 * clamp((value - clear) / (top - clear), 0, 1);
+    return 8 + 2 * clamp((value - clear) / (top - clear), 0, 1);
   }
   function scoreColor(score) {
-    const stops = [[188, 37, 42], [160, 104, 0], [32, 116, 61]];
-    const i = score < 5 ? 0 : 1;
-    const mix = (score - i * 5) / 5;
-    return "rgb(" + stops[i].map((v, j) => Math.round(v + mix * (stops[i + 1][j] - v))).join(",") + ")";
+    const colors = [[188,37,42],[179,101,17],[164,112,22],[35,121,69],[25,98,53]];
+    const stops = [0,4,7,8,10];
+    const i = stops.findIndex((end, index) => index > 0 && score <= end) - 1;
+    const mix = (score - stops[i]) / (stops[i + 1] - stops[i]);
+    return "rgb(" + colors[i].map((v, j) => Math.round(v + mix * (colors[i + 1][j] - v))).join(",") + ")";
   }
   function positionTip() {
     if (!activeWord || tip.hidden) return;
@@ -377,6 +379,8 @@
       if (tone === "lighter") return "Lighten the text or darken its background.";
       return "Give the text a solid, contrasting background.";
     }
+    if (reason === "detail")
+      return "Use larger or heavier text. For screenshots, replace blurry text with editable text.";
     const height = Math.min(...words.map((w) => w.effective));
     const percent = Math.ceil((sizeTarget / Math.max(height, 0.1) - 1) * 10) * 10;
     if (percent > 70) return "Shorten the line so the text can be much larger.";
@@ -384,10 +388,10 @@
   }
 
   function updateNotes(panel, groups, sizeTarget, display) {
-    const entries = [...groups.values()].map(({ words, contrast }) => ({
+    const entries = [...groups.values()].map(({ words, reason }) => ({
       text: words.map((w) => w.text).join(" "),
       boxes: words.map((w) => w.box).join(";"),
-      fix: fixFor(words, contrast ? "contrast" : "size", sizeTarget),
+      fix: fixFor(words, reason, sizeTarget),
     }));
     const signature = JSON.stringify([display, entries]);
     if (panel.dataset.signature === signature) return;
@@ -434,19 +438,27 @@
         const effective = word.h * scale * depthFactor * angleFactor;
         const small = effective < clear;
         const weak = word.c > 0 && word.c < marginalContrast;
-        const level = effective < hard || (word.c > 0 && word.c < lowContrast)
-          ? "red" : small || weak ? "amber" : word.c > 0 ? "green" : "unknown";
+        const detail = word.detail > 0 ? 1 + (word.detail - 1) * scale * Math.min(depthFactor * angleFactor, 1.12) : null;
+        const detailLow = strictCheck.checked ? 1.9 : 1.65;
+        const detailClear = strictCheck.checked ? 3.7 : 3.0;
+        const blurry = detail !== null && detail < detailClear;
+        const level = effective < hard || (word.c > 0 && word.c < lowContrast) || (detail !== null && detail < detailLow)
+          ? "red" : small || weak || blurry ? "amber" : word.c > 0 && detail !== null ? "green" : "unknown";
         const sizeRating = rating(effective, 0, hard, clear, clear * 1.7);
         const contrastRating = word.c > 0
           ? rating(word.c, 1, lowContrast, marginalContrast, marginalContrast + 1.7)
           : null;
-        word.score = level === "unknown" ? NaN : Math.round(Math.min(sizeRating, contrastRating ?? 10));
+        const detailRating = detail === null ? null : rating(detail, 1, detailLow, detailClear, detailClear + 2);
+        const rawScore = Math.round(Math.min(sizeRating, contrastRating ?? 10, detailRating ?? 10));
+        word.score = level === "unknown" ? NaN : Math.min(rawScore, level === "green" ? 10 : 7);
         word.color = Number.isFinite(word.score) ? scoreColor(word.score) : "";
         word.effective = effective;
-        word.reason = small && weak ? "Small type and weak contrast."
+        word.reason = blurry ? "Letter detail is lost in this preview."
+          : small && weak ? "Small type and weak contrast."
           : small ? "Small type at this seat." + (contrastRating === null ? " Contrast not measured." : "")
           : weak ? "Weak contrast at this seat." : "Likely readable from this seat.";
-        word.fix = small || weak ? [
+        word.fix = small || weak || blurry ? [
+          blurry ? fixFor([word], "detail", clear) : "",
           small ? fixFor([word], "size", clear) : "",
           weak ? fixFor([word], "contrast", clear) : "",
         ].filter(Boolean).join(" ")
@@ -468,10 +480,10 @@
         }
         counts[level]++;
         if (word.node.dataset.level !== level) word.node.dataset.level = level;
-        for (const [reason, applies] of [["size", small], ["contrast", weak]]) {
+        for (const [reason, applies] of [["size", small], ["contrast", weak], ["detail", blurry && !small && !weak]]) {
           if (!applies) continue;
           const key = word.run + ":" + reason + ":" + (reason === "contrast" ? word.tone : "");
-          if (!groups.has(key)) groups.set(key, { words: [], contrast: reason === "contrast" });
+          if (!groups.has(key)) groups.set(key, { words: [], reason });
           groups.get(key).words.push({ ...word, effective });
         }
       }

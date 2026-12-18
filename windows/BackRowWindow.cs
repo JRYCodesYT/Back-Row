@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -21,7 +22,7 @@ sealed class BackRow : Form {
  string report, errorFile, progressFile;
  Process worker;
  bool busy = false, closed = false, ready = false;
- readonly Button open, reset;
+ readonly Button open, reset, browse;
  readonly Label status, dropTitle, dropHelp;
  readonly Panel empty;
  readonly ProgressBar progress;
@@ -46,19 +47,45 @@ sealed class BackRow : Form {
   progress = new ProgressBar { Width=82, Height=14, Visible=false, Style=ProgressBarStyle.Marquee, Margin=new Padding(12,6,0,0) };
   toolbar.Controls.AddRange(new Control[] {open,reset,status,progress});
   var content=new Panel {Dock=DockStyle.Fill};
-  empty = new Panel {Dock=DockStyle.Fill, BackColor=Color.White};
-  var vertical=new TableLayoutPanel {ColumnCount=1,RowCount=3,Dock=DockStyle.Fill};
-  vertical.RowStyles.Add(new RowStyle(SizeType.Percent,45));
-  vertical.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-  vertical.RowStyles.Add(new RowStyle(SizeType.Percent,55));
-  var box=new FlowLayoutPanel {FlowDirection=FlowDirection.TopDown,Dock=DockStyle.Fill,AutoSize=true,WrapContents=false,Padding=new Padding(34,6,34,12)};
-  dropTitle=new Label {Text="Drop your slides here",AutoSize=true,Font=new Font("Segoe UI",21,FontStyle.Regular),Margin=new Padding(0,0,0,6)};
-  dropHelp=new Label {Text="PowerPoint, OpenDocument, or PDF",AutoSize=true,ForeColor=Color.FromArgb(63,71,79),Margin=new Padding(0)};
-  box.Controls.Add(dropTitle);box.Controls.Add(dropHelp);vertical.Controls.Add(box,0,1);empty.Controls.Add(vertical);
+  empty = new Panel {Dock=DockStyle.Fill, BackColor=Color.FromArgb(252,251,247)};
+  var card = new Panel {BackColor=Color.FromArgb(255,254,250), TabStop=false};
+  var art = new Panel {Size=new Size(180,103), TabStop=false};
+  art.Paint+=DrawSeatMark;
+  dropTitle=new Label {Text="Drop your slides here",TextAlign=ContentAlignment.MiddleCenter,
+   Font=new Font("Segoe UI",24,FontStyle.Bold),ForeColor=Color.FromArgb(24,35,41)};
+  dropHelp=new Label {Text="PowerPoint, OpenDocument, or PDF",TextAlign=ContentAlignment.MiddleCenter,
+   ForeColor=Color.FromArgb(68,77,81)};
+  browse=new Button {Text="Browse files...",Size=new Size(132,37),FlatStyle=FlatStyle.Flat,
+   BackColor=Color.FromArgb(35,55,61),ForeColor=Color.White,UseVisualStyleBackColor=false};
+  browse.FlatAppearance.BorderSize=0;
+  browse.Click+=delegate { Choose(); };
+  var footer=new Label {Text="See your deck from any seat.",TextAlign=ContentAlignment.MiddleCenter,
+   ForeColor=Color.FromArgb(68,77,81)};
+  card.Paint+=delegate(object sender, PaintEventArgs e) {
+   using (var pen=new Pen(Color.FromArgb(143,150,145),1)) {
+    pen.DashPattern=new float[] {6,4};
+    e.Graphics.DrawRectangle(pen,0,0,card.Width-1,card.Height-1);
+   }
+  };
+  card.Controls.AddRange(new Control[] {art,dropTitle,dropHelp,browse});
+  empty.Controls.AddRange(new Control[] {card,footer});
+  Action layout=delegate {
+   int w=Math.Max(1,Math.Min(660,empty.ClientSize.Width-64));
+   int h=Math.Max(1,Math.Min(328,empty.ClientSize.Height-66));
+   int top=Math.Max(0,(empty.ClientSize.Height-h-27)/2);
+   card.SetBounds((empty.ClientSize.Width-w)/2,top,w,h);
+   art.Location=new Point((w-art.Width)/2,Math.Max(6,h/2-133));
+   dropTitle.SetBounds(12,h/2-27,Math.Max(0,w-24),52);
+   dropHelp.SetBounds(23,h/2+30,Math.Max(0,w-46),48);
+   browse.Location=new Point((w-browse.Width)/2,h/2+90);
+   footer.SetBounds(card.Left,card.Bottom+8,w,26);
+  };
+  empty.SizeChanged+=delegate {layout();};
+  layout();
   viewer = new WebView2 { Dock=DockStyle.Fill, Visible=false, AllowExternalDrop=false };
   content.Controls.Add(viewer);content.Controls.Add(empty);
   Controls.Add(content);Controls.Add(toolbar);
-  foreach(Control target in new Control[] {this, toolbar, content, empty, vertical, box, dropTitle, dropHelp}) {
+  foreach(Control target in new Control[] {this, toolbar, content, empty, card, art, dropTitle, dropHelp, browse, footer}) {
    target.AllowDrop=true;target.DragEnter+=DragIn;target.DragDrop+=Dropped;
   }
   open.Click += delegate { Choose(); };
@@ -77,8 +104,30 @@ sealed class BackRow : Form {
    try{Directory.Delete(runDir);}catch(IOException){}catch(UnauthorizedAccessException){}
   };
  }
+ static void DrawSeatMark(object sender, PaintEventArgs e) {
+  var g=e.Graphics;
+  g.SmoothingMode=SmoothingMode.AntiAlias;
+  using(var ink=new Pen(Color.FromArgb(38,55,59),2.3f))
+  using(var paper=new SolidBrush(Color.FromArgb(232,238,228)))
+  using(var face=new SolidBrush(Color.FromArgb(253,248,229))) {
+   ink.LineJoin=LineJoin.Round;
+   var screen=new[] {new Point(35,15),new Point(144,13),new Point(146,64),new Point(34,62)};
+   g.FillPolygon(paper,screen);
+   g.DrawPolygon(ink,screen);
+   g.DrawLine(ink,53,31,100,30);
+   g.DrawLine(ink,54,43,127,44);
+   g.DrawLine(ink,54,51,111,50);
+   foreach(int x in new[] {58,90,122}) {
+    g.FillEllipse(face,x-8,72,16,16);
+    g.DrawEllipse(ink,x-8,72,16,16);
+    g.DrawArc(ink,x-12,88,24,15,182,174);
+   }
+   g.DrawLine(ink,151,19,159,13);
+   g.DrawLine(ink,151,27,164,27);
+  }
+ }
  async Task InitViewer() {
-  open.Enabled=false;
+  open.Enabled=browse.Enabled=false;
   try {
    string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Back Row","WebView");
    var env=await CoreWebView2Environment.CreateAsync(null,data);
@@ -99,7 +148,7 @@ sealed class BackRow : Form {
    viewer.CoreWebView2.NewWindowRequested+=delegate(object sender,CoreWebView2NewWindowRequestedEventArgs e){e.Handled=true;};
    viewer.CoreWebView2.DownloadStarting+=delegate(object sender,CoreWebView2DownloadStartingEventArgs e){e.Cancel=true;};
    viewer.NavigationCompleted+=Loaded;
-   ready=true;open.Enabled=true;
+   ready=true;open.Enabled=browse.Enabled=true;
   } catch(Exception ex) { Fail("The Windows preview couldn't start. Check that Microsoft Edge WebView2 Runtime is installed. "+ex.Message); }
  }
  void Choose(){
@@ -126,7 +175,6 @@ sealed class BackRow : Form {
  void Fail(string message){
   ToHome("Could not open the deck");
   dropHelp.Text=message;
-  dropHelp.MaximumSize=new Size(Math.Max(320,ClientSize.Width-85),0);
  }
  static string Quote(string p){return "\""+p.Replace("\"","\\\"")+"\"";}
  async void LoadDeck(string path){
@@ -134,7 +182,7 @@ sealed class BackRow : Form {
   if(!File.Exists(path)||!IsDeck(path)){
    Fail("Choose a PowerPoint, OpenDocument presentation, or PDF.");return;
   }
-  busy=true;open.Enabled=false;reset.Enabled=false;progress.Visible=true;
+  busy=true;open.Enabled=browse.Enabled=false;reset.Enabled=false;progress.Visible=true;
   status.Text="Opening "+Path.GetFileName(path)+"...";
   string baseName=Path.Combine(runDir,"report-"+(++scan).ToString());
   string outfile=baseName+".html";
@@ -160,7 +208,7 @@ sealed class BackRow : Form {
    viewer.Source=new Uri(outfile);
    reset.Visible=true;status.Text=Path.GetFileName(path);
   } catch(Exception) { if(!closed)Fail("Couldn't open the deck. Try exporting a fresh copy."); }
-  finally { if(!closed){busy=false;progress.Visible=false;open.Enabled=ready;reset.Enabled=true;progressFile=null;} }
+  finally { if(!closed){busy=false;progress.Visible=false;open.Enabled=browse.Enabled=ready;reset.Enabled=true;progressFile=null;} }
  }
  void Loaded(object sender,CoreWebView2NavigationCompletedEventArgs e) {
   if(!e.IsSuccess){Fail("Couldn't display the results.");return;}

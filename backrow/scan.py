@@ -340,9 +340,10 @@ def approximate_contrast(word, image, preset, display):
 
 def center_seat_flag(metrics):
     _, clear, _, marginal = SEAT_LIMITS["normal"]
+    scale = 1 - DEFAULT_DISTANCE * DISTANCE_STEP
     return any(
-        h * (1 - DEFAULT_DISTANCE * DISTANCE_STEP) < clear or 0 < c < marginal
-        for _, _, _, h, c, _ in metrics
+        h * scale < clear or 0 < c < marginal or (p > 0 and 1 + (p - 1) * scale < 3.0)
+        for _, _, _, h, c, _, p in metrics
     )
 
 
@@ -355,7 +356,10 @@ def visible_words(words, original):
 def seat_metrics(runs, original, projected, preset, display):
     width, _, _ = display_effect(preset, display)
     height = width * original.height / original.width
-    gray = projected.convert("L")
+    # Sample the raster at the same dimensions as the exported seat preview.
+    preview = projected.convert("L")
+    preview.thumbnail((720, 480), RESAMPLE)
+    gray = preview
     result = []
     for index, run in enumerate(runs):
         # Match like-sized words using a common glyph height: a descender in
@@ -370,8 +374,8 @@ def seat_metrics(runs, original, projected, preset, display):
             ]
             ink = median(q.box[3] - q.box[1] for q in peers or [w]) * height
             estimated = approximate_contrast(w, original, preset, display)
+            measured = raster_contrast(w, gray)
             if estimated is None:
-                measured = raster_contrast(w, gray)
                 # On a flat background a ratio around 1 is a real weak mark;
                 # on a textured background it is not a reliable text estimate.
                 rect = pixel_rect(w, gray)
@@ -387,7 +391,9 @@ def seat_metrics(runs, original, projected, preset, display):
                 trustworthy = stats and max(st.stddev[0] for st in stats) < 17
                 estimated = (measured if trustworthy else 0, "")
             contrast, direction = estimated
-            result.append((index, w.text, w.box, ink, contrast, direction))
+            # Do not treat arbitrary photo texture as reliable glyph contrast.
+            detail = measured if w.rgb or contrast > 0 else 0
+            result.append((index, w.text, w.box, ink, contrast, direction, detail))
     return result
 
 
