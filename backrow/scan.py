@@ -1,18 +1,18 @@
-"""Extract slide text, simulate displays, and compare OCR results."""
+"""Locate slide text and estimate its readability in simulated views."""
 
 import base64
 import io
-import math
 import os
 import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 from PIL import Image, ImageFilter, ImageStat
 
-from .settings import DISPLAYS, PAGE_LIMIT, PRESETS
+from .settings import DEFAULT_DISTANCE, DISPLAYS, DISTANCE_STEP, PAGE_LIMIT, PRESETS, SEAT_LIMITS
 
 RESAMPLE = Image.Resampling.LANCZOS
 
@@ -106,8 +106,6 @@ def read_image(image, tesseract, threshold, psm="11"):
 def pdf_words(page):
     """Use indexed glyphs so the PDF's wording, not a guessed transcription, is shown."""
     import ctypes
-    from statistics import median
-
     import pypdfium2.raw as raw
     from pypdfium2 import PdfiumError
 
@@ -195,21 +193,6 @@ def pdf_words(page):
         return []
     finally:
         text.close()
-
-
-def merge_ocr(original, secondary):
-    combined = list(original)
-    for word in secondary:
-        x, y = center(word)
-        if any(
-            word.key == other.key
-            and abs(x - center(other)[0]) < 0.016
-            and abs(y - center(other)[1]) < 0.014
-            for other in combined
-        ):
-            continue
-        combined.append(word)
-    return combined
 
 
 def overlap(a, b):
@@ -323,7 +306,7 @@ def missing_words(original, projected):
     return missed
 
 
-def approximate_contrast(word, image, preset, display="projector"):
+def approximate_contrast(word, image, preset, display):
     if not word.rgb:
         return None
     l, t, r, b = word.box
@@ -342,8 +325,6 @@ def approximate_contrast(word, image, preset, display="projector"):
     patches = [ImageStat.Stat(i) for i in (upper, lower) if i.width and i.height]
     if not patches or any(max(st.stddev) > 42 for st in patches):
         return None
-    from statistics import median
-
     bg = tuple(median(st.median[i] for st in patches) for i in range(3))
     _, glare, _ = display_effect(preset, display)
 
@@ -353,42 +334,61 @@ def approximate_contrast(word, image, preset, display="projector"):
         return sum(v * k for v, k in zip(linear, (0.2126, 0.7152, 0.0722)))
 
     lo, hi = sorted((light(word.rgb), light(bg)))
-    return (hi + 0.05) / (lo + 0.05)
+    direction = "darker" if light(word.rgb) < light(bg) else "lighter"
+    return (hi + 0.05) / (lo + 0.05), direction
 
 
-def advice(lost, image, preset, display="projector"):
-    from statistics import median
+def center_seat_flag(metrics):
+    _, clear, _, marginal = SEAT_LIMITS["normal"]
+    return any(
+        h * (1 - DEFAULT_DISTANCE * DISTANCE_STEP) < clear or 0 < c < marginal
+        for _, _, _, h, c, _ in metrics
+    )
 
+
+def visible_words(words, original):
+    """Do not score PDF text that has no visible ink at its indexed location."""
+    gray = original.convert("L")
+    return [word for word in words if raster_contrast(word, gray) >= 1.12]
+
+
+def seat_metrics(runs, original, projected, preset, display):
     width, _, _ = display_effect(preset, display)
-    height = width * image.height / image.width
-    ink = median((w.box[3] - w.box[1]) * height for w in lost)
-    known = [w.font_pt for w in lost if w.font_pt > 0]
-    nominal = median(known) if known else None
-    contrast = [
-        v for w in lost if (v := approximate_contrast(w, image, preset, display)) is not None
-    ]
-    weight = [w.weight for w in lost if w.weight > 0]
-    proposals = []
-    if ink < 7.5 or (nominal is not None and nominal < 15):
-        if nominal is None:
-            proposals.append("Enlarge text in the source image")
-        else:
-            target = max(nominal + 2, nominal * 6.6 / max(ink, 1))
-            step = 2 if target < 28 else 4
-            low = step * math.ceil(target / step)
-            if low <= 56:
-                proposals.append(f"{round(nominal)} → {low}–{low + step} pt")
-            else:
-                proposals.append("Shorten the line to make room for larger type")
-    if contrast and median(contrast) < 3.5:
-        proposals.append("Increase contrast")
-    if (weight and median(weight) < 550) or (not weight and ink < 11):
-        proposals.append("Try semibold")
-    if not proposals:
-        proposals.append("Try a clearer font; check it from the room")
-    if nominal is not None and nominal < 12:
-        proposals.append("Or move the footnote to your notes")
-    return " · ".join(proposals[:2])
+    height = width * original.height / original.width
+    gray = projected.convert("L")
+    result = []
+    for index, run in enumerate(runs):
+        # Match like-sized words using a common glyph height: a descender in
+        # "bikes" or "compete" should not independently alter the verdict.
+        for w in run:
+            peers = [
+                other for other in run
+                if ((w.font_pt and other.font_pt and abs(w.font_pt - other.font_pt) <= 0.5)
+                    or (not w.font_pt and not other.font_pt
+                        and abs(w.box[3] - other.box[3])
+                        <= 0.24 * max(w.box[3] - w.box[1], other.box[3] - other.box[1])))
+            ]
+            ink = median(q.box[3] - q.box[1] for q in peers or [w]) * height
+            estimated = approximate_contrast(w, original, preset, display)
+            if estimated is None:
+                measured = raster_contrast(w, gray)
+                # On a flat background a ratio around 1 is a real weak mark;
+                # on a textured background it is not a reliable text estimate.
+                rect = pixel_rect(w, gray)
+                _, top, _, bottom = rect
+                pad = max(2, (bottom - top) // 3)
+                left, _, right, _ = rect
+                samples = [
+                    gray.crop((left, max(0, top - pad - 1), right, max(0, top - 1))),
+                    gray.crop((left, min(gray.height, bottom + 1), right,
+                               min(gray.height, bottom + pad + 1))),
+                ]
+                stats = [ImageStat.Stat(p) for p in samples if p.width and p.height]
+                trustworthy = stats and max(st.stddev[0] for st in stats) < 17
+                estimated = (measured if trustworthy else 0, "")
+            contrast, direction = estimated
+            result.append((index, w.text, w.box, ink, contrast, direction))
+    return result
 
 
 def counter_candidates(words, index, count):
@@ -455,55 +455,21 @@ def without_counter(words, box):
     ]
 
 
-def line_groups(words, lost, image=None, preset="back", display="projector"):
+def text_runs(words):
     lines = {}
-    for w in words:
-        lines.setdefault(w.line, []).append(w)
-    failed = set(lost)
-    result = []
-    for line in lines.values():
-        segments = []
-        for w in line:
-            if not segments or w.box[0] - segments[-1][-1].box[2] > 0.10:
-                segments.append([])
-            segments[-1].append(w)
-        for segment in segments:
-            bad = [w for w in segment if w in failed]
-            if bad:
-                result.append(
-                    (
-                        " ".join(w.text for w in segment),
-                        " ".join(w.text for w in bad),
-                        advice(bad, image, preset, display) if image is not None else "",
-                        [w.box for w in bad],
-                    )
-                )
-    return result
-
-
-def seat_line_metrics(words, image, preset):
-    from statistics import median
-
-    grouped = {}
     for word in words:
-        grouped.setdefault(word.line, []).append(word)
-    result = []
-    for line in grouped.values():
-        runs = []
+        lines.setdefault(word.line, []).append(word)
+    runs = []
+    for line in lines.values():
+        current = []
         for w in sorted(line, key=lambda q: q.box[0]):
-            if not runs or w.box[0] - runs[-1][-1].box[2] > 0.075:
-                runs.append([])
-            runs[-1].append(w)
-        for run in runs:
-            box = (
-                min(w.box[0] for w in run),
-                min(w.box[1] for w in run),
-                max(w.box[2] for w in run),
-                max(w.box[3] for w in run),
-            )
-            ink = median(w.box[3] - w.box[1] for w in run)
-            result.append((box, ink, run))
-    return result
+            if current and w.box[0] - current[-1].box[2] > 0.075:
+                runs.append(current)
+                current = []
+            current.append(w)
+        if current:
+            runs.append(current)
+    return runs
 
 
 def draw_image(img):
@@ -562,6 +528,7 @@ def check(pdf, preset, out, progress=lambda *_: None, display_name=None):
                     bitmap.close()
             finally:
                 page.close()
+            exact = visible_words(exact, original)
             clear_words = read_image(original, tesseract, 65)
             extras = baseline_words(exact, clear_words)[len(exact) :]
             if extras:
@@ -569,55 +536,20 @@ def check(pdf, preset, out, progress=lambda *_: None, display_name=None):
                 extras = raster_words(extras, second, original)
             baseline = without_counter(exact + extras, counters.get(idx + 1))
             by_display = {}
-            seat_lines = seat_line_metrics(baseline, original, preset)
+            runs = text_runs(baseline)
             for display in DISPLAYS:
                 projected = simulate(original, preset, display)
-                primary = read_image(projected, tesseract, 48)
-                lost = missing_words(baseline, primary)
-                if lost:
-                    second = read_image(projected, tesseract, 53, "3")
-                    lost = missing_words(baseline, merge_ocr(primary, second))
-                from statistics import median
-
-                preview_width, _, _ = display_effect(preset, display)
-                preview_height = preview_width * original.height / original.width
-                seat_colors = []
-                projected_gray = projected.convert("L")
-                missed_set = set(lost)
-                for box, ink, run in seat_lines:
-                    raster = run[0].line[0] != "pdf"
-                    if raster:
-                        contrast = [raster_contrast(w, projected_gray) for w in run]
-                    else:
-                        contrast = [
-                            c
-                            for w in run
-                            if (c := approximate_contrast(w, original, preset, display)) is not None
-                        ]
-                    confidence = sum(w not in missed_set for w in run) / len(run)
-                    seat_colors.append(
-                        (
-                            box,
-                            ink * preview_height,
-                            median(contrast) if contrast else 0,
-                            raster,
-                            confidence,
-                        )
-                    )
+                metrics = seat_metrics(runs, original, projected, preset, display)
                 by_display[display] = {
-                    "lost": len(lost),
+                    "flagged": center_seat_flag(metrics),
                     "preview": draw_image(projected),
-                    "seat_colors": seat_colors,
-                    "boxes": [word.box for word in lost],
-                    "lines": line_groups(baseline, lost, original, preset, display),
+                    "words": metrics,
                 }
             reports.append(
                 {
                     "page": idx + 1,
-                    "baseline": len(baseline),
-                    "lost": by_display["projector"]["lost"],
+                    "flagged": by_display["projector"]["flagged"],
                     "original": draw_image(original),
-                    "exact": bool(exact),
                     "by_display": by_display,
                 }
             )

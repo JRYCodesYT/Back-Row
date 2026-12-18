@@ -100,7 +100,7 @@ def main(argv=None):
             print(f"Back Row: {error}", file=sys.stderr)
         return 2
     print(
-        f"{sum(bool(slide.get('lost')) for slide in slides)} of {len(slides)} slides flagged. {result}"
+        f"{sum(bool(slide.get('flagged')) for slide in slides)} of {len(slides)} slides flagged. {result}"
     )
     if args.open:
         webbrowser.open(result.as_uri())

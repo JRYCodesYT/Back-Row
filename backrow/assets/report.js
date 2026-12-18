@@ -228,76 +228,279 @@
     shadow(x, z);
     head(x, z);
   }
-  const seatLayers = [...main.querySelectorAll(".seat-plane")].map((plane) => ({
-    plane,
-    hint: plane.parentElement.previousElementSibling,
-    lines: [...plane.querySelectorAll(".readability")].map((node) => ({
-      node,
-      h: Number(node.dataset.ink),
-      c: Number(node.dataset.contrast),
-      r: node.dataset.raster === "1",
-      p: Number(node.dataset.proof),
-      x:
-        (Number(node.getAttribute("x")) +
-          Number(node.getAttribute("width")) / 2) /
-        1000,
-      level: "",
-    })),
-  }));
+  const limits = JSON.parse(main.dataset.limits);
+  const defaultDistance = Number(main.dataset.defaultDistance);
+  const distanceStep = Number(main.dataset.distanceStep);
+  const seatLayers = [...main.querySelectorAll(".seat-plane")].map((plane) => {
+    const section = plane.closest("section");
+    return {
+      plane,
+      section,
+      hint: plane.parentElement.previousElementSibling,
+      heading: section.querySelector('small[data-output="' + plane.dataset.output + '"]'),
+      notes: section.querySelector(".live-notes"),
+      words: [...plane.querySelectorAll(".readability")].map((node) => ({
+        node,
+        text: node.dataset.word,
+        box: node.dataset.box,
+        run: node.dataset.run,
+        h: Number(node.dataset.ink),
+        c: Number(node.dataset.contrast),
+        tone: node.dataset.tone,
+        x: (Number(node.getAttribute("x")) + Number(node.getAttribute("width")) / 2) / 1000,
+      })),
+    };
+  });
   const strictCheck = document.querySelector("#strict-check");
+
+  const toggle = document.querySelector("#show-highlights");
+  const tip = document.querySelector("#word-tip");
+  const tipName = tip.querySelector("strong");
+  const tipScore = tip.querySelector("b");
+  const tipReason = tip.querySelector(".tip-reason");
+  const tipFix = tip.querySelector(".tip-fix");
+  const wordMap = new WeakMap();
+  let activeWord = null;
+  let pinned = false;
+  for (const layer of seatLayers) {
+    for (const word of layer.words) {
+      word.layer = layer;
+      wordMap.set(word.node, word);
+    }
+  }
+
+  // Score the weaker of size and contrast, using the same review thresholds.
+  function rating(value, floor, hard, clear, top) {
+    if (value <= hard) return 3 * clamp((value - floor) / (hard - floor), 0, 1);
+    if (value <= clear) return 3 + 4 * (value - hard) / (clear - hard);
+    return 7 + 3 * clamp((value - clear) / (top - clear), 0, 1);
+  }
+  function scoreColor(score) {
+    const stops = [[188, 37, 42], [160, 104, 0], [32, 116, 61]];
+    const i = score < 5 ? 0 : 1;
+    const mix = (score - i * 5) / 5;
+    return "rgb(" + stops[i].map((v, j) => Math.round(v + mix * (stops[i + 1][j] - v))).join(",") + ")";
+  }
+  function positionTip() {
+    if (!activeWord || tip.hidden) return;
+    const box = activeWord.node.getBoundingClientRect();
+    if (!box.width || box.bottom <= 0 || box.top >= window.innerHeight) {
+      tip.style.visibility = "hidden";
+      return;
+    }
+    tip.style.visibility = "";
+    const gap = 8;
+    const { width, height } = tip.getBoundingClientRect();
+    const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+    const maxTop = Math.max(gap, window.innerHeight - height - gap);
+    const bar = toolbar.getBoundingClientRect();
+    const minTop = bar.top <= 1 ? Math.min(maxTop, Math.max(gap, bar.bottom + gap)) : gap;
+    const above = box.top - height - gap;
+    tip.style.left = clamp((box.left + box.right - width) / 2, gap, maxLeft) + "px";
+    tip.style.top = clamp(above >= minTop ? above : box.bottom + gap, minTop, maxTop) + "px";
+  }
+  function dismissTip() {
+    if (activeWord) {
+      activeWord.node.removeAttribute("data-tip-open");
+      activeWord.node.removeAttribute("aria-describedby");
+    }
+    activeWord = null;
+    pinned = false;
+    tip.hidden = true;
+  }
+  function showTip(word, lock = false) {
+    if (!word || !toggle.checked || !Number.isFinite(word.score)) return;
+    if (activeWord && activeWord !== word) dismissTip();
+    activeWord = word;
+    pinned = lock;
+    word.node.setAttribute("data-tip-open", "");
+    word.node.setAttribute("aria-describedby", tip.id);
+    tipName.textContent = word.text;
+    tipScore.textContent = word.score + "/10";
+    tipReason.textContent = word.reason;
+    tipFix.textContent = word.fix;
+    tip.style.setProperty("--word-color", word.color);
+    tip.hidden = false;
+    positionTip();
+  }
+  main.addEventListener("pointerover", (ev) => {
+    if (ev.pointerType === "mouse" && !pinned) showTip(wordMap.get(ev.target));
+  });
+  main.addEventListener("pointerout", (ev) => {
+    if (activeWord && wordMap.get(ev.target) === activeWord && !pinned
+        && ev.pointerType === "mouse" && document.activeElement !== ev.target) dismissTip();
+  });
+  main.addEventListener("focusin", (ev) => {
+    const word = wordMap.get(ev.target);
+    if (word) showTip(word, activeWord === word && pinned);
+  });
+  main.addEventListener("focusout", (ev) => {
+    if (!pinned && activeWord && wordMap.get(ev.target) === activeWord) dismissTip();
+  });
+  main.addEventListener("click", (ev) => {
+    const word = wordMap.get(ev.target);
+    if (word && word === activeWord && pinned) dismissTip();
+    else if (word) showTip(word, true);
+    else if (pinned) dismissTip();
+  });
+  main.addEventListener("keydown", (ev) => {
+    const word = wordMap.get(ev.target);
+    if (!word) return;
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      if (activeWord === word && pinned) dismissTip();
+      else showTip(word, true);
+      return;
+    }
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const words = word.layer.words;
+    for (let i = words.indexOf(word) + step; i >= 0 && i < words.length; i += step) {
+      const next = words[i];
+      if (!Number.isFinite(next.score)) continue;
+      word.node.setAttribute("tabindex", "-1");
+      next.node.setAttribute("tabindex", "0");
+      dismissTip();
+      next.node.focus();
+      break;
+    }
+  });
+  toggle.addEventListener("change", dismissTip);
+  window.addEventListener("scroll", positionTip, { passive: true });
+  window.addEventListener("resize", positionTip);
+
+  function fixFor(words, reason, sizeTarget) {
+    if (reason === "contrast") {
+      const tone = words[0].tone;
+      if (tone === "darker") return "Darken the text or lighten its background.";
+      if (tone === "lighter") return "Lighten the text or darken its background.";
+      return "Give the text a solid, contrasting background.";
+    }
+    const height = Math.min(...words.map((w) => w.effective));
+    const percent = Math.ceil((sizeTarget / Math.max(height, 0.1) - 1) * 10) * 10;
+    if (percent > 70) return "Shorten the line so the text can be much larger.";
+    return "Increase the text size by about " + Math.max(10, percent) + "% for this seat.";
+  }
+
+  function updateNotes(panel, groups, sizeTarget, display) {
+    const entries = [...groups.values()].map(({ words, contrast }) => ({
+      text: words.map((w) => w.text).join(" "),
+      boxes: words.map((w) => w.box).join(";"),
+      fix: fixFor(words, contrast ? "contrast" : "size", sizeTarget),
+    }));
+    const signature = JSON.stringify([display, entries]);
+    if (panel.dataset.signature === signature) return;
+    if (located && panel.contains(located)) clearLocation();
+    panel.dataset.signature = signature;
+    panel.hidden = entries.length === 0;
+    panel.querySelector(".notes-label span").textContent = entries.length;
+    const list = panel.querySelector(".lines");
+    const fragment = document.createDocumentFragment();
+    for (const entry of entries) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      const label = document.createElement("span");
+      const suggestion = document.createElement("p");
+      button.type = "button";
+      button.className = "note-jump";
+      button.dataset.boxes = entry.boxes;
+      button.title = entry.text;
+      button.setAttribute("aria-label", "Locate " + entry.text + " on the slide");
+      label.textContent = entry.text.length <= 84 ? entry.text : entry.text.slice(0, 81).trimEnd() + "...";
+      button.append(label);
+      suggestion.className = "suggestion";
+      suggestion.textContent = entry.fix;
+      item.append(button, suggestion);
+      fragment.append(item);
+    }
+    list.replaceChildren(fragment);
+  }
+
   function highlightSeat(angle, scale) {
-    const strict = strictCheck.checked;
-    const hard = strict ? 3.25 : 2.65,
-      clear = strict ? 5.05 : 3.65;
-    const lowContrast = strict ? 1.65 : 1.45,
-      marginalContrast = strict ? 2.8 : 2.15;
-    const rad = (angle * Math.PI) / 180,
-      angleFactor = 0.65 + 0.35 * Math.cos(rad),
-      skew = Math.sin(rad);
+    const [hard, clear, lowContrast, marginalContrast] =
+      limits[strictCheck.checked ? "strict" : "normal"];
+    const rad = (angle * Math.PI) / 180;
+    const angleFactor = 0.65 + 0.35 * Math.cos(rad);
+    const skew = Math.sin(rad);
+    const display = main.dataset.display;
+    let slidesToCheck = 0;
     for (const layer of seatLayers) {
-      if (layer.plane.dataset.output !== main.dataset.display) continue;
-      const counts = { green: 0, amber: 0, red: 0 };
-      for (const line of layer.lines) {
-        const depthFactor = 1 / (1 + (line.x - 0.5) * skew * 0.65);
-        const ink = line.h * scale * depthFactor * angleFactor;
-        const boost =
-          line.c > 0 ? clamp(0.84 + 0.13 * Math.log2(line.c), 0.84, 1.2) : 1;
-        const effective = ink * boost;
-        let level =
-          effective < hard || (line.c > 0 && line.c < lowContrast)
-            ? "red"
-            : effective < clear || (line.c > 0 && line.c < marginalContrast)
-              ? "amber"
-              : "green";
-        if (line.r) {
-          if (effective < 3.15 || line.c < 1.7) level = "red";
-          else if (
-            level === "green" &&
-            (effective < (strict ? 6.8 : 5.8) ||
-              line.c < (strict ? 3.8 : 3.05) ||
-              line.p < 0.85)
-          )
-            level = "amber";
+      if (layer.plane.dataset.output !== display) continue;
+      const counts = { green: 0, amber: 0, red: 0, unknown: 0 };
+      const groups = new Map();
+      for (const word of layer.words) {
+        const depthFactor = 1 / (1 + (word.x - 0.5) * skew * 0.65);
+        const effective = word.h * scale * depthFactor * angleFactor;
+        const small = effective < clear;
+        const weak = word.c > 0 && word.c < marginalContrast;
+        const level = effective < hard || (word.c > 0 && word.c < lowContrast)
+          ? "red" : small || weak ? "amber" : word.c > 0 ? "green" : "unknown";
+        const sizeRating = rating(effective, 0, hard, clear, clear * 1.7);
+        const contrastRating = word.c > 0
+          ? rating(word.c, 1, lowContrast, marginalContrast, marginalContrast + 1.7)
+          : null;
+        word.score = level === "unknown" ? NaN : Math.round(Math.min(sizeRating, contrastRating ?? 10));
+        word.color = Number.isFinite(word.score) ? scoreColor(word.score) : "";
+        word.effective = effective;
+        word.reason = small && weak ? "Small type and weak contrast."
+          : small ? "Small type at this seat." + (contrastRating === null ? " Contrast not measured." : "")
+          : weak ? "Weak contrast at this seat." : "Likely readable from this seat.";
+        word.fix = small || weak ? [
+          small ? fixFor([word], "size", clear) : "",
+          weak ? fixFor([word], "contrast", clear) : "",
+        ].filter(Boolean).join(" ")
+          : word.score === 10 ? "No change needed." : contrastRating < sizeRating
+            ? "For more margin, make the text stand out more."
+            : "For more margin, make the text a little larger.";
+        const score = Number.isFinite(word.score) ? String(word.score) : "";
+        if (word.node.dataset.score !== score) {
+          word.node.dataset.score = score;
+          word.node.style.setProperty("--word-color", word.color);
+          if (score) {
+            word.node.setAttribute("aria-label", word.text + ": " + score + " out of 10");
+            word.node.removeAttribute("aria-hidden");
+          } else {
+            word.node.setAttribute("aria-hidden", "true");
+            word.node.removeAttribute("aria-label");
+            word.node.setAttribute("tabindex", "-1");
+          }
         }
         counts[level]++;
-        if (level !== line.level) {
-          line.level = level;
-          line.node.dataset.level = level;
+        if (word.node.dataset.level !== level) word.node.dataset.level = level;
+        for (const [reason, applies] of [["size", small], ["contrast", weak]]) {
+          if (!applies) continue;
+          const key = word.run + ":" + reason + ":" + (reason === "contrast" ? word.tone : "");
+          if (!groups.has(key)) groups.set(key, { words: [], contrast: reason === "contrast" });
+          groups.get(key).words.push({ ...word, effective });
         }
       }
-      const n = layer.lines.length;
-      const msg = !n
-        ? "No text detected"
-        : counts.red + counts.amber === 0
-          ? "All detected lines likely readable"
-          : [
-              counts.red ? counts.red + " very hard to read" : "",
-              counts.amber ? counts.amber + " borderline" : "",
-            ]
-              .filter(Boolean)
-              .join(" / ");
-      if (layer.hint.textContent !== msg) layer.hint.textContent = msg;
+      if (!layer.words.some((word) => word.node.getAttribute("tabindex") === "0")) {
+        layer.words.find((word) => Number.isFinite(word.score))?.node.setAttribute("tabindex", "0");
+      }
+      const flagged = counts.red + counts.amber;
+      if (flagged) slidesToCheck++;
+      const label = flagged ? flagged + (flagged === 1 ? " word to check" : " words to check")
+        : !layer.words.length ? "No text identified" : !counts.green ? "Contrast not scored" : "No issues found";
+      layer.heading.textContent = label;
+      layer.heading.dataset.flagged = flagged ? "yes" : "no";
+      layer.section.classList.toggle("flagged", Boolean(flagged));
+      const option = jump.querySelector('option[value="' + layer.section.id + '"]');
+      if (option) option.textContent = "Slide " + layer.section.dataset.page + (flagged ? " - check" : "");
+      layer.hint.textContent = ([
+        counts.red ? counts.red + " likely hard to read" : "",
+        counts.amber ? counts.amber + " worth checking" : "",
+        counts.unknown ? counts.unknown + " not scored for contrast" : "",
+      ].filter(Boolean).join(" / ")) || (layer.words.length ? "Checked text is likely clear" : "");
+      updateNotes(layer.notes, groups, clear, display);
     }
+    if (activeWord) {
+      if (Number.isFinite(activeWord.score)) showTip(activeWord, pinned);
+      else dismissTip();
+    }
+    const summary = main.querySelector('.summary [data-output="' + display + '"]');
+    const caption = slidesToCheck + " of " + jump.querySelectorAll("option[value^=slide-]").length + " slides to check";
+    if (summary && summary.textContent !== caption) summary.textContent = caption;
   }
   function update() {
     const value = Number(slider.value),
@@ -309,7 +512,7 @@
       depth < 15 ? "Near" : depth > 85 ? "Far" : "Distance " + depth + "%";
     distance.setAttribute("aria-valuetext", reach);
     main.style.setProperty("--seat-angle", (-angle).toFixed(2) + "deg");
-    const scale = (1 - depth * 0.0052) * (1 - Math.abs(angle) * 0.0024);
+    const scale = (1 - depth * distanceStep) * (1 - Math.abs(angle) * 0.0024);
     main.style.setProperty("--seat-scale", scale.toFixed(3));
     highlightSeat(angle, scale);
     const side = value === 0 ? "Center" : value < 0 ? "Left" : "Right";
@@ -331,16 +534,9 @@
       : null;
     const prior = anchor?.getBoundingClientRect().top;
     const kind = displaySelector.value;
+    dismissTip();
     main.dataset.display = kind;
-    for (const section of main.querySelectorAll("section[data-variants]")) {
-      const variant = section.querySelector('[data-output="' + kind + '"]');
-      const flagged = variant && variant.dataset.flagged === "yes";
-      section.classList.toggle("flagged", !!flagged);
-      const option = jump.querySelector('option[value="' + section.id + '"]');
-      if (option)
-        option.textContent =
-          "Slide " + section.dataset.page + (flagged ? " · check" : "");
-    }
+    clearLocation();
     update();
     if (anchor) {
       const offset = anchor.getBoundingClientRect().top - prior;
@@ -400,7 +596,10 @@
     }
   });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && located) clearLocation();
+    if (ev.key === "Escape") {
+      dismissTip();
+      if (located) clearLocation();
+    }
   });
   slider.addEventListener("input", update);
   distance.addEventListener("input", update);
@@ -422,7 +621,7 @@
   setOffset();
   reset.addEventListener("click", () => {
     slider.value = 0;
-    distance.value = 40;
+    distance.value = defaultDistance;
     update();
   });
   syncDisplay();

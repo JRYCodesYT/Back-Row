@@ -87,6 +87,12 @@ sealed class BackRow : Form {
    viewer.CoreWebView2.Settings.IsStatusBarEnabled=false;
    viewer.CoreWebView2.Settings.AreHostObjectsAllowed=false;
    viewer.CoreWebView2.Settings.IsWebMessageEnabled=false;
+   // The preview displays generated slides, never sign-in forms or web content.
+   viewer.CoreWebView2.Settings.IsPasswordAutosaveEnabled=false;
+   viewer.CoreWebView2.Settings.IsGeneralAutofillEnabled=false;
+   viewer.CoreWebView2.PermissionRequested+=delegate(object sender,CoreWebView2PermissionRequestedEventArgs e){
+    e.State=CoreWebView2PermissionState.Deny;
+   };
    viewer.CoreWebView2.NavigationStarting+=delegate(object sender,CoreWebView2NavigationStartingEventArgs e){
     if(e.Uri!="about:blank" && (report==null || e.Uri!=new Uri(report).AbsoluteUri))e.Cancel=true;
    };

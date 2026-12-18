@@ -1,9 +1,12 @@
 """Write a self-contained HTML comparison."""
 
+import base64
+import hashlib
 import html
+import json
 from pathlib import Path
 
-from .settings import DISPLAYS, PAGE_LIMIT
+from .settings import DEFAULT_DISTANCE, DISPLAYS, DISTANCE_STEP, PAGE_LIMIT, SEAT_LIMITS
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -11,14 +14,22 @@ ASSETS = Path(__file__).parent / "assets"
 def render_report(name, preset, reports, total):
     stylesheet = (ASSETS / "report.css").read_text(encoding="utf-8")
     script = (ASSETS / "report.js").read_text(encoding="utf-8")
+    # Permit exactly the embedded script and local data-URI slide images.
+    script_hash = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
+    csp = (
+        "default-src 'none'; base-uri 'none'; form-action 'none'; "
+        "img-src data:; style-src 'unsafe-inline'; "
+        f"script-src 'sha256-{script_hash}'"
+    )
     esc = html.escape
+    limits = esc(json.dumps(SEAT_LIMITS), quote=True)
     tallies = {
-        key: sum(bool(r.get("by_display", {}).get(key, {}).get("lost")) for r in reports)
+        key: sum(bool(r.get("by_display", {}).get(key, {}).get("flagged")) for r in reports)
         for key in DISPLAYS
     }
     cards = []
     links = "".join(
-        f'<option value="slide-{r["page"]}">Slide {r["page"]}{" · check" if r.get("lost") else ""}</option>'
+        f'<option value="slide-{r["page"]}">Slide {r["page"]}{" · check" if r.get("flagged") else ""}</option>'
         for r in reports
     )
     summary = "".join(
@@ -32,84 +43,42 @@ def render_report(name, preset, reports, total):
                 f'<section id="slide-{page}"><h2>Slide {page}</h2><p>{esc(row["error"])}</p></section>'
             )
             continue
-        results = []
         headings = []
-        originals = []
         previews = []
         for key, view in row["by_display"].items():
-            label = (
-                f"OCR missed {view['lost']} {'word' if view['lost'] == 1 else 'words'}"
-                if view["lost"]
-                else (
-                    "No baseline text recognized"
-                    if not row["baseline"]
-                    else "OCR found all checked words"
+            flagged = "yes" if view["flagged"] else "no"
+            headings.append(f'<small data-output="{key}" data-flagged="{flagged}"></small>')
+            marks = []
+            for run, word, (l, t, r, b), ink, contrast, direction in view["words"]:
+                box = ",".join(f"{n * 1000:.2f}" for n in (l, t, r, b))
+                marks.append(
+                    f'<rect class="readability" role="button" tabindex="-1" x="{l * 1000:.2f}" y="{t * 1000:.2f}" '
+                    f'width="{(r - l) * 1000:.2f}" height="{(b - t) * 1000:.2f}" rx="2" '
+                    f'data-box="{box}" data-run="{run}" data-word="{esc(word)}" '
+                    f'data-ink="{ink:.4f}" data-contrast="{contrast:.4f}" '
+                    f'data-tone="{direction}"/>'
                 )
-            )
-            lines = []
-            for full, part, fix, locations in view["lines"]:
-                label_text = part.strip() or full.strip()
-                label_short = (
-                    label_text if len(label_text) <= 84 else label_text[:81].rstrip() + "…"
-                )
-                loc = ";".join(",".join(f"{n * 1000:.2f}" for n in box) for box in locations)
-                lines.append(
-                    f'<li><button type="button" class="note-jump" data-boxes="{loc}" title="{esc(full)}" aria-label="Locate {esc(label_text)} on Slide {page}"><span>{esc(label_short)}</span></button><p class="suggestion">{esc(fix)}</p></li>'
-                )
-            evidence = (
-                f'<div class="notes-label">Review notes <span>{len(lines)}</span></div><ul class="lines">{"".join(lines)}</ul>'
-                if lines
-                else ""
-            )
-            estimation = (
-                '<p class="source">Wording estimated by text recognition.</p>'
-                if view["lost"] and not row.get("exact")
-                else ""
-            )
-            rects = []
-            for left, top, right, bottom in view["boxes"]:
-                rects.append(
-                    f'<rect x="{left * 1000:.2f}" y="{top * 1000:.2f}" width="{(right - left) * 1000:.2f}" height="{(bottom - top) * 1000:.2f}"/>'
-                )
-            overlays = (
-                '<svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">'
-                + "".join(rects)
-                + "</svg>"
-            )
-            headings.append(
-                f'<small data-output="{key}" data-flagged="{"yes" if view["lost"] else "no"}">{esc(label)}</small>'
-            )
-            if evidence:
-                results.append(f'<div data-output="{key}">{estimation}{evidence}</div>')
-            originals.append(f'<div data-output="{key}">{overlays}</div>')
-            risk_rects = []
-            for (left, top, right, bottom), ink, contrast, raster, confidence in view[
-                "seat_colors"
-            ]:
-                x = max(0, left * 1000 - 3)
-                y = max(0, top * 1000 - 2)
-                risk_rects.append(
-                    f'<rect class="readability" x="{x:.2f}" y="{y:.2f}" width="{min(1000 - x, (right - left) * 1000 + 6):.2f}" height="{min(1000 - y, (bottom - top) * 1000 + 4):.2f}" rx="2" data-ink="{ink:.2f}" data-contrast="{contrast:.2f}" data-raster="{int(raster)}" data-proof="{confidence:.2f}"/>'
-                )
-            seat_overlay = (
-                '<svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">'
-                + "".join(risk_rects)
+            overlay = (
+                '<svg role="group" aria-label="Word scores; use the arrow keys to move" viewBox="0 0 1000 1000" preserveAspectRatio="none">'
+                + "".join(marks)
                 + "</svg>"
             )
             previews.append(
-                f'<figure class="seat-plane" data-output="{key}"><img alt="Slide {page}, {DISPLAYS[key]} preview" src="{view["preview"]}">{seat_overlay}</figure>'
+                f'<figure class="seat-plane" data-output="{key}"><img alt="Slide {page}, '
+                f'{DISPLAYS[key]} preview" src="{view["preview"]}">{overlay}</figure>'
             )
         cards.append(
-            f'<section id="slide-{page}" data-variants data-page="{page}" class="{"flagged" if row["lost"] else ""}"><h2>Slide {page} {"".join(headings)}</h2>'
-            f'<details{" open" if (row["lost"] or page == 1) else ""}><summary>Compare views</summary><div class="pair">'
-            f'<div><b>Original</b><figure><img alt="Original slide {page}" src="{row["original"]}">{"".join(originals)}</figure></div>'
-            f'<div><b>From your seat</b><p class="seat-hint"></p><div class="seat-preview">{"".join(previews)}</div></div></div></details>{"".join(results)}</section>'
+            f'<section id="slide-{page}" data-variants data-page="{page}" class="{"flagged" if row["flagged"] else ""}"><h2>Slide {page} {"".join(headings)}</h2>'
+            f'<details{" open" if (row["flagged"] or page == 1) else ""}><summary>Compare views</summary><div class="pair">'
+            f'<div><b>Original</b><figure><img alt="Original slide {page}" src="{row["original"]}"></figure></div>'
+            f'<div><b>From your seat</b><p class="seat-hint"></p><div class="seat-preview">{"".join(previews)}</div></div></div></details><div class="live-notes" hidden><div class="notes-label">Suggested fixes <span></span></div><ul class="lines"></ul></div></section>'
         )
     return (
-        """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        f"""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{esc(csp, quote=True)}"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Back Row · Slide check</title><style>"""
         + stylesheet
-        + """</style><main data-display="projector">"""
+        + f"""</style><main data-display="projector" data-limits="{limits}" data-default-distance="{DEFAULT_DISTANCE}" data-distance-step="{DISTANCE_STEP}">"""
         + f"""<header><div><h1>Back Row</h1>
 <p class="deck">{esc(name)}</p></div><div class="header-meta">
 
@@ -134,13 +103,15 @@ def render_report(name, preset, reports, total):
 </div>
 <div class="seat-axis">
 <label for="seat-distance">Distance</label>
-<input id="seat-distance" name="distance" type="range" min="0" max="100" value="40" step="1">
+<input id="seat-distance" name="distance" type="range" min="0" max="100" value="{DEFAULT_DISTANCE}" step="1">
 <div class="seat-labels" aria-hidden="true"><span>Near</span><span>Far</span></div>
 </div>
 </div>
 </aside>
-<p class="scope legend" id="room-note"><span class="ocr-key">OCR missed</span><span class="green">Readable</span><span class="amber">Borderline</span><span class="red">Hard to read</span><label class="strict-label" title="Flag more text for a wider range of viewers"><input type="checkbox" id="strict-check"> Stricter check</label></p></div>
-{"".join(cards)}<footer>These are approximate display profiles, not measurements of your specific screen or room. Text inside photos and screenshots is only marked when confidently detected. An unmarked label is not a readability result. Check important slides in the actual room.</footer></main>"""
+<p class="scope legend" id="room-note"><span class="score-key">Readability <span>0</span><i aria-hidden="true"></i><span>10</span></span><span class="word-hint">Hover or tap a word for its score and fix</span><label class="strict-label" title="Flag more text for a wider range of viewers"><input type="checkbox" id="strict-check"> Stricter check</label></p></div>
+{"".join(cards)}<footer>These are approximate display profiles, not measurements of your specific screen or room. The colors estimate size and contrast, not whether OCR can spell the word. Unmarked text was not reliably recognized or scored. Check important slides in the actual room.</footer></main>"""
+        + """<aside id="word-tip" class="word-tip" role="tooltip" hidden>
+<div><strong></strong><b></b></div><p class="tip-reason"></p><p class="tip-fix"></p></aside>"""
         + "<script>"
         + script
         + "</script></html>"

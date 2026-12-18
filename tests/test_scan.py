@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import html
+import re
 import unittest
 
 from PIL import Image, ImageDraw
@@ -8,7 +12,10 @@ from backrow.scan import (
     Word,
     counter_candidates,
     display_effect,
-    line_groups,
+    center_seat_flag,
+    seat_metrics,
+    text_runs,
+    visible_words,
     missing_words,
     raster_words,
     read_words,
@@ -25,7 +32,6 @@ class ScanTests(unittest.TestCase):
         first = Word("Total", "total", (0.1, 0.2, 0.2, 0.25), ("pdf", 1))
         second = Word("Total", "total", (0.6, 0.5, 0.7, 0.55), ("pdf", 2))
         self.assertEqual(missing_words([first, second], [first]), [second])
-        self.assertEqual(line_groups([first, second], [second])[0][3], [second.box])
 
     def test_counter_must_be_at_the_footer(self):
         def counter(x, y):
@@ -45,6 +51,45 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(raster_words([word], [], original), [])
         self.assertEqual(raster_words([word], [word], original), [word])
 
+    def test_equal_font_uses_equal_size_estimates_despite_descenders(self):
+        original = Image.new("RGB", (1600, 900), "white")
+        bikes = Word("bikes", "bikes", (0.16, 0.20, 0.21, 0.218), ("pdf", 1), 18, 400, (0, 0, 0))
+        compete = Word("compete", "compete", (0.22, 0.20, 0.30, 0.223), ("pdf", 1), 18, 400, (0, 0, 0))
+        small = Word("tiny", "tiny", (0.31, 0.21, 0.34, 0.22), ("pdf", 1), 9, 400, (0, 0, 0))
+        gray = Word("gray", "gray", (0.35, 0.20, 0.40, 0.22), ("pdf", 1), 18, 400, (196, 196, 196))
+        metrics = seat_metrics(
+            text_runs([bikes, compete, small, gray]),
+            original, simulate(original, "back"), "back", "projector",
+        )
+        b, c, tiny, dim = metrics
+        self.assertEqual(b[3:], c[3:])
+        self.assertEqual(center_seat_flag([b]), center_seat_flag([c]))
+        self.assertLess(tiny[3], b[3])
+        self.assertGreater(tiny[4], dim[4])
+        self.assertEqual(dim[5], "darker")
+        self.assertTrue(center_seat_flag([tiny]))
+        self.assertTrue(center_seat_flag([dim]))
+
+    def test_blank_pdf_text_is_not_scored(self):
+        image = Image.new("RGB", (100, 100), "white")
+        word = Word("hidden", "hidden", (0.1, 0.1, 0.5, 0.25), ("pdf", 1))
+        self.assertEqual(visible_words([word], image), [])
+        ImageDraw.Draw(image).rectangle((15, 13, 44, 20), fill="black")
+        self.assertEqual(visible_words([word], image), [word])
+
+    def test_metric_text_is_escaped(self):
+        view = {"flagged": False, "preview": "", "words": [
+            (0, 'a"<b>', (0.1, 0.1, 0.2, 0.2), 10, 8, "darker"),
+        ]}
+        markup = render_report("Test", "back", [{
+            "page": 1, "flagged": False, "original": "", "by_display": {"projector": view},
+        }], 1)
+        self.assertIn('data-word="a&quot;&lt;b&gt;"', markup)
+        self.assertNotIn("OCR missed", markup)
+        self.assertIn('id="word-tip" class="word-tip" role="tooltip" hidden', markup)
+        self.assertIn('class="readability" role="button" tabindex="-1"', markup)
+        self.assertIn("Hover or tap a word", markup)
+
     def test_monitor_uses_more_detail_than_projector(self):
         monitor_width, _, _ = display_effect("back", "monitor")
         projector_width, _, _ = display_effect("back", "projector")
@@ -56,6 +101,18 @@ class ScanTests(unittest.TestCase):
         self.assertIn("Estimating", estimate_progress(1, 10, 0))
         self.assertIn("About 30 sec left", estimate_progress(2, 10, 3))
         self.assertIn("Under 5 sec left", estimate_progress(10, 10, 27))
+
+    def test_report_disallows_external_loads_and_allows_only_its_own_script(self):
+        markup = render_report("Test", "back", [], 0)
+        csp = html.unescape(re.search(
+            r'http-equiv="Content-Security-Policy" content="([^"]+)"', markup
+        ).group(1))
+        script = markup.split("<script>", 1)[1].split("</script>", 1)[0]
+        expected = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode("ascii")
+        self.assertIn("default-src 'none'", csp)
+        self.assertIn("form-action 'none'", csp)
+        self.assertIn("img-src data:", csp)
+        self.assertIn("script-src 'sha256-" + expected + "'", csp)
 
     def test_report_escapes_filename_and_embeds_its_assets(self):
         markup = render_report("Slides <Draft>.pdf", "back", [], 0)

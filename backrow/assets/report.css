@@ -227,21 +227,52 @@ figure {
   stroke-width: 3;
 }
 .seat-plane .readability {
-  fill: none;
-  stroke-width: 1.55;
+  fill: transparent;
+  stroke: var(--word-color, none);
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: help;
 }
-.seat-plane [data-level="green"] {
-  stroke: #20743d;
+.seat-plane .readability[data-score=""] {
+  visibility: hidden;
+  pointer-events: none;
 }
-.seat-plane [data-level="amber"] {
-  stroke: #9a6100;
-  stroke-dasharray: 5 2;
+.seat-plane .readability:focus,
+.seat-plane .readability[data-tip-open] {
+  stroke-width: 3;
+  outline: none;
 }
-.seat-plane [data-level="red"] {
-  stroke: #bc252a;
-  stroke-width: 2.2;
+.score-key { display: inline-flex; align-items: center; gap: 6px; }
+.score-key i {
+  width: 72px;
+  height: 6px;
+  background: linear-gradient(to right, #bc252a, #a06800, #20743d);
 }
+.word-tip {
+  position: fixed;
+  z-index: 20;
+  width: max-content;
+  max-width: min(302px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 12px 15px 13px;
+  border: 1.5px solid #24231e;
+  border-radius: 13px 10px 15px 8px / 8px 14px 9px 13px;
+  background: #fffdf4;
+  color: #24231e;
+  box-shadow: 2px 3px 0 #24231e35;
+  font: 14px/1.4 system-ui, sans-serif;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.word-tip[hidden] { display: none; }
+.word-tip div { display: flex; align-items: baseline; gap: 16px; justify-content: space-between; }
+.word-tip strong { font-weight: 750; }
+.word-tip b { color: inherit; font: 700 17px/1.15 "Segoe Print", ui-monospace, monospace; white-space: nowrap; }
+.word-tip p { margin: 5px 0 0; }
+.word-tip .tip-reason { color: #555047; }
+.word-tip .tip-fix { color: #24231e; }
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -258,31 +289,6 @@ figure {
 .legend .strict-label input {
   margin: 0;
   accent-color: var(--accent);
-}
-.legend .green::before,
-.legend .amber::before,
-.legend .red::before,
-.legend .ocr-key::before {
-  content: "";
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border: 2px solid;
-  vertical-align: -1px;
-  margin-right: 5px;
-}
-.legend .ocr-key::before {
-  color: #9d401c;
-}
-.legend .green::before {
-  color: #20743d;
-}
-.legend .amber::before {
-  color: #9a6100;
-  border-style: dashed;
-}
-.legend .red::before {
-  color: #bc252a;
 }
 .seat-preview {
   perspective: 800px;
@@ -901,3 +907,5 @@ footer {
     color: #191c20;
   }
 }
+
+.live-notes[hidden] { display: none; }
