@@ -8,7 +8,7 @@ Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the 
 
 ## Run it on Windows
 
-See the [Releases page](https://github.com/JRYCodesYT/Back-Row/releases) for the Windows beta and its SHA-256 checksum. The installer is unsigned and still in private review. Microsoft Defender SmartScreen may show an unrecognized-app warning.
+[Download the Windows beta installer](https://github.com/JRYCodesYT/Back-Row/releases/tag/v0.1.0-beta.windows). The release includes a SHA-256 checksum. The installer is unsigned, so Microsoft Defender SmartScreen may show an unrecognized-app warning.
 
 The beta is for 64-bit Windows. Back Row uses Microsoft [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for the preview and [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html#windows) with the English language data for text recognition. Back Row looks for Tesseract on PATH and in its usual Program Files location.
 

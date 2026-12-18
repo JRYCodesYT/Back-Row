@@ -1,8 +1,8 @@
 Back Row beta for 64-bit Windows
 
-For the installer: while the build is under review, keep it private and test
-only in an isolated Windows environment. Setup installs Back Row for the
-current Windows user. It does not install the external tools below.
+Setup installs Back Row for the current Windows user. It does not install
+the external tools listed below. If a security product reports malware,
+do not run the installer.
 
 For the portable ZIP: extract the entire ZIP. Open Back-Row\Back-Row.exe
 from the extracted folder; keep its _internal directory beside the EXE.
@@ -17,4 +17,4 @@ To try it, open the included bicycle-racks.pdf or the Film Night sample from
 the repository. Choose a display, move the seat, and hover over highlighted
 text in the seat preview. Your deck stays on your computer.
 
-The beta is unsigned. Read SECURITY.md in the repo before distribution.
+The beta is unsigned, and SmartScreen may show an unrecognized-app warning. Read SECURITY.md in the repository for details.
