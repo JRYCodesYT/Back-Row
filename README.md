@@ -8,7 +8,7 @@ Open a PDF or PowerPoint deck, choose a monitor, TV, or projector, and move the 
 
 ## Run it on Windows
 
-The [source-only beta](https://github.com/JRYCodesYT/Back-Row/releases/tag/v0.1.0-beta) is separate from the [private Windows installer prerelease](https://github.com/JRYCodesYT/Back-Row/releases/tag/v0.1.0-beta.doodle.20261218). The installer is unsigned and still under security review. Keep it private.
+The Windows beta installer is saved as a draft on the [Releases page](https://github.com/JRYCodesYT/Back-Row/releases). The installer is unsigned and still under security review. Keep it private.
 
 The beta is for 64-bit Windows. Back Row uses Microsoft [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for the preview and [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html#windows) with the English language data for text recognition. Back Row looks for Tesseract on PATH and in its usual Program Files location.
 
