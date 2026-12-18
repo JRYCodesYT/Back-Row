@@ -247,7 +247,7 @@ figure {
 .score-key i {
   width: 72px;
   height: 6px;
-  background: linear-gradient(to right, #bc252a, #a06800, #20743d);
+  background: linear-gradient(to right, #bc252a 0%, #bc252a 30%, #b36511 40%, #a47016 70%, #237945 80%, #196235 100%);
 }
 .word-tip {
   position: fixed;

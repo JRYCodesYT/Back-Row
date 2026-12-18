@@ -108,7 +108,7 @@ def render_report(name, preset, reports, total):
 </div>
 </div>
 </aside>
-<p class="scope legend" id="room-note"><span class="score-key">Readability <span>0</span><i aria-hidden="true"></i><span>10</span></span><span class="word-hint">Hover or tap a word for its score and fix</span><label class="strict-label" title="Flag more text for a wider range of viewers"><input type="checkbox" id="strict-check"> Stricter check</label></p></div>
+<p class="scope legend" id="room-note"><span class="score-key" title="0-3: hard to read; 4-7: check; 8-10: likely readable">Readability <span>0</span><i aria-hidden="true"></i><span>10</span></span><span class="word-hint">Hover or tap a word for its score and fix</span><label class="strict-label" title="Flag more text for a wider range of viewers"><input type="checkbox" id="strict-check"> Stricter check</label></p></div>
 {"".join(cards)}<footer>These are approximate display profiles, not measurements of your specific screen or room. The colors estimate text size, contrast, and detail in the rendered preview, not whether OCR can spell the word. Unmarked text was not reliably recognized or scored. Check important slides in the actual room.</footer></main>"""
         + """<aside id="word-tip" class="word-tip" role="tooltip" hidden>
 <div><strong></strong><b></b></div><p class="tip-reason"></p><p class="tip-fix"></p></aside>"""

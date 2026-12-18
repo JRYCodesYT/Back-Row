@@ -276,9 +276,33 @@
     if (value <= clear) return 3 + 4 * (value - hard) / (clear - hard);
     return 8 + 2 * clamp((value - clear) / (top - clear), 0, 1);
   }
+  function wordRating(effective, contrast, detail, limits, strict) {
+    const [hard, clear, lowContrast, marginalContrast] = limits;
+    const detailClear = strict ? 3.7 : 3.0;
+    const detailLow = strict ? 1.9 : 1.65;
+    const small = effective < clear;
+    const weak = contrast > 0 && contrast < marginalContrast;
+    const blurry = detail !== null && detail < detailClear;
+    // A mild failure on one signal merits a closer look, not a red verdict.
+    const nearlyGone = detail !== null && detail <= 1.18;
+    const trulyTiny = effective < hard * 0.58;
+    const corroborated = detail !== null && detail < detailLow
+      && (effective < hard || (contrast > 0 && contrast < lowContrast));
+    const level = nearlyGone || trulyTiny || corroborated ? "red"
+      : small || weak || blurry ? "amber" : contrast > 0 && detail !== null ? "green" : "unknown";
+    const sizeRating = rating(effective, 0, hard, clear, clear * 1.7);
+    const contrastRating = contrast > 0
+      ? rating(contrast, 1, lowContrast, marginalContrast, marginalContrast + 1.7)
+      : null;
+    const detailRating = detail === null ? null : rating(detail, 1, detailLow, detailClear, detailClear + 2);
+    const raw = Math.round(Math.min(sizeRating, contrastRating ?? 10, detailRating ?? 10));
+    const score = level === "unknown" ? NaN : level === "red" ? Math.min(raw, 3)
+      : level === "amber" ? clamp(raw, 4, 7) : Math.max(raw, 8);
+    return { level, score, small, weak, blurry, sizeRating, contrastRating };
+  }
   function scoreColor(score) {
-    const colors = [[188,37,42],[179,101,17],[164,112,22],[35,121,69],[25,98,53]];
-    const stops = [0,4,7,8,10];
+    const colors = [[188,37,42],[173,47,48],[179,101,17],[164,112,22],[35,121,69],[25,98,53]];
+    const stops = [0,3,4,7,8,10];
     const i = stops.findIndex((end, index) => index > 0 && score <= end) - 1;
     const mix = (score - stops[i]) / (stops[i + 1] - stops[i]);
     return "rgb(" + colors[i].map((v, j) => Math.round(v + mix * (colors[i + 1][j] - v))).join(",") + ")";
@@ -422,8 +446,8 @@
   }
 
   function highlightSeat(angle, scale) {
-    const [hard, clear, lowContrast, marginalContrast] =
-      limits[strictCheck.checked ? "strict" : "normal"];
+    const selectedLimits = limits[strictCheck.checked ? "strict" : "normal"];
+    const clear = selectedLimits[1];
     const rad = (angle * Math.PI) / 180;
     const angleFactor = 0.65 + 0.35 * Math.cos(rad);
     const skew = Math.sin(rad);
@@ -436,21 +460,10 @@
       for (const word of layer.words) {
         const depthFactor = 1 / (1 + (word.x - 0.5) * skew * 0.65);
         const effective = word.h * scale * depthFactor * angleFactor;
-        const small = effective < clear;
-        const weak = word.c > 0 && word.c < marginalContrast;
         const detail = word.detail > 0 ? 1 + (word.detail - 1) * scale * Math.min(depthFactor * angleFactor, 1.12) : null;
-        const detailLow = strictCheck.checked ? 1.9 : 1.65;
-        const detailClear = strictCheck.checked ? 3.7 : 3.0;
-        const blurry = detail !== null && detail < detailClear;
-        const level = effective < hard || (word.c > 0 && word.c < lowContrast) || (detail !== null && detail < detailLow)
-          ? "red" : small || weak || blurry ? "amber" : word.c > 0 && detail !== null ? "green" : "unknown";
-        const sizeRating = rating(effective, 0, hard, clear, clear * 1.7);
-        const contrastRating = word.c > 0
-          ? rating(word.c, 1, lowContrast, marginalContrast, marginalContrast + 1.7)
-          : null;
-        const detailRating = detail === null ? null : rating(detail, 1, detailLow, detailClear, detailClear + 2);
-        const rawScore = Math.round(Math.min(sizeRating, contrastRating ?? 10, detailRating ?? 10));
-        word.score = level === "unknown" ? NaN : Math.min(rawScore, level === "green" ? 10 : 7);
+        const { level, score: valueScore, small, weak, blurry, sizeRating, contrastRating } =
+          wordRating(effective, word.c, detail, selectedLimits, strictCheck.checked);
+        word.score = valueScore;
         word.color = Number.isFinite(word.score) ? scoreColor(word.score) : "";
         word.effective = effective;
         word.reason = blurry ? "Letter detail is lost in this preview."
