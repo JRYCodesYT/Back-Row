@@ -24,5 +24,11 @@ Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\bicycle-racks.pdf"; DestDir: "{app}"; Flags: ignoreversion
 
+Source: "pin-to-taskbar.txt"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\Back Row"; Filename: "{app}\Back-Row.exe"; WorkingDir: "{app}"
+
+[Run]
+Filename: "{app}\Back-Row.exe"; WorkingDir: "{app}"; Description: "Launch Back Row"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\pin-to-taskbar.txt"; Description: "Show how to pin Back Row to the taskbar"; Flags: postinstall shellexec nowait skipifsilent unchecked runasoriginaluser

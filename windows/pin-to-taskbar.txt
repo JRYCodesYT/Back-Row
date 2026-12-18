@@ -1,0 +1,10 @@
+Pin Back Row to the Windows taskbar
+
+If Back Row is open:
+Right-click the Back Row icon on the taskbar and choose Pin to taskbar.
+
+If Back Row is closed:
+Open Start and search for Back Row. Right-click the app and choose
+Pin to taskbar. On some versions of Windows, it is under More.
+
+If the option is missing, your school or workplace may manage the taskbar.
